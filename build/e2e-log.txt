@@ -1,0 +1,47 @@
+=== EscrowPay E2E — QDay Aevum Testnet (chain 44005) ===
+Contract: 0x5bF63DdC07D9285adD9d1BA55992774F08Db66Ea
+Contract explorer: https://explorer-test.qday.info/address/0x5bF63DdC07D9285adD9d1BA55992774F08Db66Ea
+Payer: 0x6311d21e69d82DaADf713eb7443dCda45bEde631
+Payee: 0xe486571E13DCaE78592aA02702Bec17c24f50037
+Escrow amount: 2000000 base units ( 2.0 tUSD8 )
+Start balances (tUSD8 base units) — payer: 5000000 | payee: 0 | contract: 0
+  assert OK: payer holds at least 2x the escrow amount
+  assert OK: contract starts empty
+Payee has 0 tQDAY for gas; topping up 0.05 tQDAY from payer...
+gas-topup tx: 0xc32ca0361a5d6100aa6cdaf73a61b01e4378db0a600c95d52909bfa17574ef5c
+gas-topup explorer: https://explorer-test.qday.info/tx/0xc32ca0361a5d6100aa6cdaf73a61b01e4378db0a600c95d52909bfa17574ef5c
+  assert OK: gas-topup confirmed (status 1)
+approve tx: 0x5ef3a86ad5ba72da6fe27f804820516434967adb5ef46b8ea46f8d229f4daa26
+approve explorer: https://explorer-test.qday.info/tx/0x5ef3a86ad5ba72da6fe27f804820516434967adb5ef46b8ea46f8d229f4daa26
+  assert OK: approve confirmed (status 1)
+
+--- Flow 1: create -> markDelivered -> release ---
+createEscrow#1 tx: 0xe50167394a4e6029f753f450d5a8d4de6add914eaa62392ce2641b1acbf4de37
+createEscrow#1 explorer: https://explorer-test.qday.info/tx/0xe50167394a4e6029f753f450d5a8d4de6add914eaa62392ce2641b1acbf4de37
+  assert OK: createEscrow#1 confirmed (status 1)
+Escrow #1 id: 0
+  assert OK: contract holds exactly the escrow amount after create
+markDelivered#1 tx: 0xc8e72e7caed80e316ac0a312045d256bfacd7656183ec253097ae5b771f483b6
+markDelivered#1 explorer: https://explorer-test.qday.info/tx/0xc8e72e7caed80e316ac0a312045d256bfacd7656183ec253097ae5b771f483b6
+  assert OK: markDelivered#1 confirmed (status 1)
+release#1 tx: 0x15386b156fa215a2a8f8c4f1e7e104729d72fe9932f4b93d10c58f497cf25aad
+release#1 explorer: https://explorer-test.qday.info/tx/0x15386b156fa215a2a8f8c4f1e7e104729d72fe9932f4b93d10c58f497cf25aad
+  assert OK: release#1 confirmed (status 1)
+  assert OK: payee balance increased by exactly the escrow amount
+  assert OK: contract balance back to 0 after release
+  assert OK: escrow #1 state is Released (2)
+
+--- Flow 2: create -> cancel (before delivery) ---
+createEscrow#2 tx: 0xb87397cbf8b9f8a69ad222ed8eb146e73ee68a256cb5eee5532ce4fd71d3f4cd
+createEscrow#2 explorer: https://explorer-test.qday.info/tx/0xb87397cbf8b9f8a69ad222ed8eb146e73ee68a256cb5eee5532ce4fd71d3f4cd
+  assert OK: createEscrow#2 confirmed (status 1)
+Escrow #2 id: 1
+  assert OK: contract holds exactly the escrow amount after create #2
+cancel#2 tx: 0x9508650d9cb3b73ced67ff89a81af87bc202372c17e4aa57966c2d11b2d447ac
+cancel#2 explorer: https://explorer-test.qday.info/tx/0x9508650d9cb3b73ced67ff89a81af87bc202372c17e4aa57966c2d11b2d447ac
+  assert OK: cancel#2 confirmed (status 1)
+  assert OK: payer tUSD8 balance fully restored after cancel
+  assert OK: contract balance back to 0 after cancel
+  assert OK: escrow #2 state is Cancelled (4)
+
+=== E2E PASSED: both flows verified on-chain ===

@@ -1,0 +1,11 @@
+{
+  "contractName": "EscrowPay",
+  "address": "0x5bF63DdC07D9285adD9d1BA55992774F08Db66Ea",
+  "deployTxHash": "0x3fbc469a9e91539c6517eaf769527ada3555aac91e51fcc71d78731387138ab2",
+  "deployer": "0x6311d21e69d82DaADf713eb7443dCda45bEde631",
+  "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "chainId": 44005,
+  "rpc": "https://rpc-test.qday.info",
+  "explorer": "https://explorer-test.qday.info",
+  "deployedAt": "2026-12-08T21:12:52.527Z"
+}
