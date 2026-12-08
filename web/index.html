@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EscrowPay — tUSD8 escrow on QDay Aevum Testnet</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         margin: 0; background: #f6f7f9; color: #1a1d21; }
+  header { background: #111418; color: #fff; padding: 20px 16px; }
+  header h1 { margin: 0 0 4px; font-size: 22px; }
+  header p { margin: 0; color: #b9c0c9; font-size: 14px; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
+  .card { background: #fff; border: 1px solid #e2e5ea; border-radius: 10px;
+          padding: 18px; margin-bottom: 18px; }
+  .card h2 { margin: 0 0 12px; font-size: 17px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+  input { width: 100%; padding: 9px 10px; border: 1px solid #c9ced6;
+          border-radius: 6px; font-size: 14px; }
+  button { background: #1f6feb; color: #fff; border: 0; border-radius: 6px;
+           padding: 9px 16px; font-size: 14px; cursor: pointer; }
+  button.secondary { background: #e8ebef; color: #1a1d21; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+          font-size: 13px; word-break: break-all; }
+  .muted { color: #5b6470; font-size: 13px; }
+  .status { font-size: 14px; margin-top: 10px; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eceef1;
+           vertical-align: top; }
+  th { color: #5b6470; font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px;
+           background: #eef2f7; font-size: 12px; font-weight: 600; }
+  .badge.final { background: #e3f2e6; }
+  a { color: #1f6feb; }
+</style>
+</head>
+<body>
+<header>
+  <h1>EscrowPay</h1>
+  <p>Non-custodial tUSD8 escrow for freelance &amp; service payments — QDay Aevum Testnet (chain 44005)</p>
+</header>
+<main>
+
+  <section class="card">
+    <h2>Wallet</h2>
+    <div class="row">
+      <button id="connectBtn">Connect wallet</button>
+      <span class="muted">Network: QDay Aevum Testnet (44005) — you will be asked to switch if needed.</span>
+    </div>
+    <div class="status" id="walletInfo">Not connected.</div>
+  </section>
+
+  <section class="card">
+    <h2>Create an escrow (as payer)</h2>
+    <label for="payeeInput">Payee address</label>
+    <input id="payeeInput" placeholder="0x..." />
+    <label for="amountInput">Amount (tUSD8)</label>
+    <input id="amountInput" type="number" min="0" step="0.000001" placeholder="2.0" />
+    <label for="hoursInput">Deadline (hours from now)</label>
+    <input id="hoursInput" type="number" min="1" step="1" value="48" />
+    <div class="row" style="margin-top:14px">
+      <button id="createBtn" disabled>Create escrow</button>
+      <span class="muted">Approves tUSD8, then locks it in the contract until delivery + release, cancel, or refund.</span>
+    </div>
+    <div class="status" id="createStatus"></div>
+  </section>
+
+  <section class="card">
+    <h2>My escrows</h2>
+    <div class="row">
+      <button id="refreshBtn" class="secondary" disabled>Refresh list</button>
+      <span class="muted">Escrows where the connected wallet is payer or payee.</span>
+    </div>
+    <div class="status" id="listStatus"></div>
+    <div id="escrowList"></div>
+  </section>
+
+  <p class="muted">
+    Funds in EscrowPay can only ever go to the payee (on release after delivery)
+    or back to the payer (cancel before delivery, refund after the deadline).
+    There is no admin and no other withdrawal path.
+  </p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/ethers@6/dist/ethers.min.js"></script>
+<script>
+/* ================= CONFIG — fill in after deployment ================= */
+const CONFIG = {
+  escrowAddress: "0x5bF63DdC07D9285adD9d1BA55992774F08Db66Ea", // TODO: deployed EscrowPay address (see build/deployment.json)
+  tusd8Address: "0x456569838f1d43009A91ebA4263147Afd7233483",  // tUSD8 on QDay Aevum Testnet
+  chainId: 44005,
+  chainHex: "0xABE5",
+  rpcUrl: "https://rpc-test.qday.info",
+  explorerUrl: "https://explorer-test.qday.info",
+  chainName: "QDay Aevum Testnet",
+  nativeSymbol: "tQDAY",
+};
+/* ===================================================================== */
+
+const ERC20_ABI = [
+  "function balanceOf(address account) view returns (uint256)",
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+];
+const ESCROW_ABI = [
+  "function createEscrow(address payee, uint256 amount, uint64 deadline) returns (uint256 id)",
+  "function markDelivered(uint256 id)",
+  "function release(uint256 id)",
+  "function refund(uint256 id)",
+  "function cancel(uint256 id)",
+  "function getEscrow(uint256 id) view returns (address payer, address payee, uint256 amount, uint64 deadline, uint8 state)",
+  "event EscrowCreated(uint256 indexed id, address indexed payer, address indexed payee, uint256 amount, uint64 deadline)",
+];
+const STATE_NAMES = ["Funded", "Delivered", "Released", "Refunded", "Cancelled"];
+
+let provider, signer, account, escrow, token;
+
+const $ = (id) => document.getElementById(id);
+const short = (a) => a.slice(0, 6) + "…" + a.slice(-4);
+const txLink = (h) => `<a href="${CONFIG.explorerUrl}/tx/${h}" target="_blank" rel="noopener">${short(h)}</a>`;
+
+async function ensureNetwork() {
+  const current = await window.ethereum.request({ method: "eth_chainId" });
+  if (current.toLowerCase() === CONFIG.chainHex.toLowerCase()) return;
+  try {
+    await window.ethereum.request({
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: CONFIG.chainHex }],
+    });
+  } catch (err) {
+    if (err.code === 4902) {
+      await window.ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [{
+          chainId: CONFIG.chainHex,
+          chainName: CONFIG.chainName,
+          rpcUrls: [CONFIG.rpcUrl],
+          blockExplorerUrls: [CONFIG.explorerUrl],
+          nativeCurrency: { name: CONFIG.nativeSymbol, symbol: CONFIG.nativeSymbol, decimals: 18 },
+        }],
+      });
+    } else {
+      throw err;
+    }
+  }
+}
+
+async function connect() {
+  if (!window.ethereum) {
+    $("walletInfo").textContent = "No browser wallet found. Install MetaMask (or another EVM wallet) and reload.";
+    return;
+  }
+  await ensureNetwork();
+  provider = new ethers.BrowserProvider(window.ethereum);
+  signer = await provider.getSigner();
+  account = await signer.getAddress();
+  escrow = new ethers.Contract(CONFIG.escrowAddress, ESCROW_ABI, signer);
+  token = new ethers.Contract(CONFIG.tusd8Address, ERC20_ABI, signer);
+  const bal = await token.balanceOf(account);
+  $("walletInfo").innerHTML =
+    `Connected: <span class="mono">${account}</span><br>` +
+    `tUSD8 balance: <b>${ethers.formatUnits(bal, 6)}</b> &nbsp;|&nbsp; ` +
+    `Escrow contract: <a href="${CONFIG.explorerUrl}/address/${CONFIG.escrowAddress}" target="_blank" rel="noopener"><span class="mono">${CONFIG.escrowAddress}</span></a>`;
+  $("createBtn").disabled = false;
+  $("refreshBtn").disabled = false;
+  await refreshList();
+}
+
+async function createEscrow() {
+  const payee = $("payeeInput").value.trim();
+  const amountStr = $("amountInput").value.trim();
+  const hours = parseInt($("hoursInput").value, 10);
+  const st = $("createStatus");
+  try {
+    if (!ethers.isAddress(payee)) throw new Error("Payee is not a valid address.");
+    if (payee.toLowerCase() === account.toLowerCase()) throw new Error("Payee cannot be your own address.");
+    const amount = ethers.parseUnits(amountStr, 6);
+    if (amount <= 0n) throw new Error("Amount must be greater than 0.");
+    if (!hours || hours < 1) throw new Error("Deadline must be at least 1 hour.");
+
+    st.textContent = "Checking allowance…";
+    const allowance = await token.allowance(account, CONFIG.escrowAddress);
+    if (allowance < amount) {
+      st.textContent = "Approving tUSD8… confirm in your wallet.";
+      const atx = await token.approve(CONFIG.escrowAddress, amount);
+      await atx.wait();
+      st.innerHTML = `Approved. Tx ${txLink(atx.hash)}\nCreating escrow… confirm in your wallet.`;
+    } else {
+      st.textContent = "Creating escrow… confirm in your wallet.";
+    }
+    const deadline = Math.floor(Date.now() / 1000) + hours * 3600;
+    const tx = await escrow.createEscrow(payee, amount, deadline);
+    const receipt = await tx.wait();
+    st.innerHTML = `Escrow created. Tx ${txLink(tx.hash)}`;
+    await refreshList();
+  } catch (err) {
+    st.textContent = "Error: " + (err.shortMessage || err.message || err);
+  }
+}
+
+async function refreshList() {
+  const st = $("listStatus");
+  const box = $("escrowList");
+  st.textContent = "Loading…";
+  box.innerHTML = "";
+  try {
+    const asPayer = await escrow.queryFilter(escrow.filters.EscrowCreated(null, account, null), 0, "latest");
+    const asPayee = await escrow.queryFilter(escrow.filters.EscrowCreated(null, null, account), 0, "latest");
+    const byId = new Map();
+    for (const ev of [...asPayer, ...asPayee]) byId.set(ev.args.id.toString(), ev.args.id);
+    const ids = [...byId.values()].sort((a, b) => (a < b ? -1 : 1));
+    if (ids.length === 0) {
+      st.textContent = "No escrows found for this wallet yet.";
+      return;
+    }
+    const now = Math.floor(Date.now() / 1000);
+    let rows = "";
+    for (const id of ids) {
+      const e = await escrow.getEscrow(id);
+      const state = Number(e.state);
+      const isPayer = e.payer.toLowerCase() === account.toLowerCase();
+      const isPayee = e.payee.toLowerCase() === account.toLowerCase();
+      const dl = new Date(Number(e.deadline) * 1000);
+      let actions = "";
+      if (isPayee && state === 0) actions += `<button onclick="act('markDelivered', ${id})">Mark delivered</button> `;
+      if (isPayer && state === 1) actions += `<button onclick="act('release', ${id})">Release to payee</button> `;
+      if (isPayer && state === 0 && now <= Number(e.deadline)) actions += `<button class="secondary" onclick="act('cancel', ${id})">Cancel (refund me)</button> `;
+      if (isPayer && state === 0 && now > Number(e.deadline)) actions += `<button class="secondary" onclick="act('refund', ${id})">Refund (deadline passed)</button> `;
+      rows += `<tr>
+        <td>${id}</td>
+        <td><span class="mono">${short(e.payer)}</span>${isPayer ? " (you)" : ""}</td>
+        <td><span class="mono">${short(e.payee)}</span>${isPayee ? " (you)" : ""}</td>
+        <td>${ethers.formatUnits(e.amount, 6)}</td>
+        <td>${dl.toLocaleString()}</td>
+        <td><span class="badge ${state >= 2 ? "final" : ""}">${STATE_NAMES[state]}</span></td>
+        <td>${actions || '<span class="muted">—</span>'}</td>
+      </tr>`;
+    }
+    box.innerHTML = `<table>
+      <tr><th>ID</th><th>Payer</th><th>Payee</th><th>tUSD8</th><th>Deadline</th><th>State</th><th>Actions</th></tr>
+      ${rows}</table>`;
+    st.textContent = `${ids.length} escrow(s).`;
+  } catch (err) {
+    st.textContent = "Error loading escrows: " + (err.shortMessage || err.message || err);
+  }
+}
+
+async function act(fn, id) {
+  const st = $("listStatus");
+  try {
+    st.textContent = `Sending ${fn} for escrow ${id}… confirm in your wallet.`;
+    const tx = await escrow[fn](id);
+    await tx.wait();
+    st.innerHTML = `${fn} done. Tx ${txLink(tx.hash)}`;
+    await refreshList();
+  } catch (err) {
+    st.textContent = "Error: " + (err.shortMessage || err.message || err);
+  }
+}
+
+$("connectBtn").addEventListener("click", () => connect().catch((e) => {
+  $("walletInfo").textContent = "Error: " + (e.shortMessage || e.message || e);
+}));
+$("createBtn").addEventListener("click", createEscrow);
+$("refreshBtn").addEventListener("click", refreshList);
+</script>
+</body>
+</html>
